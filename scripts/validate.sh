@@ -119,7 +119,8 @@ render_env() {
       --kube-version "$KUBERNETES_VERSION" >"$out/$env/helm/$name.yaml"
     # argo-workflows applies its full CRDs from a hook Job, so the rendered chart has none; its minimal
     # copies give kubeconform a schema for the objects this repository declares (WorkflowTemplate).
-    if tar -tzf "$tgz" | grep -q "^$chart/files/crds/minimal/"; then
+    # No grep -q: it exits at the first match, tar then fails on the closed pipe, and pipefail skips this.
+    if tar -tzf "$tgz" | grep "^$chart/files/crds/minimal/" >/dev/null; then
       tar -xzf "$tgz" -C "$out/$env" "$chart/files/crds/minimal"
       for f in "$out/$env/$chart/files/crds/minimal"/*.yaml; do
         echo '---'
