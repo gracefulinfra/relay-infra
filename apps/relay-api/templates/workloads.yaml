@@ -45,6 +45,9 @@ spec:
             {{- if .Values.jobs.enabled }}
             - secretRef: {name: relay-api-callback}
             {{- end }}
+            {{- if .Values.s3.endpoint }}
+            - secretRef: {name: relay-api-s3}
+            {{- end }}
           env:
             {{- include "relay-api.gomemlimit" .Values.api.resources | nindent 12 }}
           ports:
@@ -56,6 +59,14 @@ spec:
           {{- include "relay-api.opsProbes" . | nindent 10 }}
           resources: {{- toYaml .Values.api.resources | nindent 12 }}
           {{- include "relay-api.containerSecurity" . | nindent 10 }}
+          {{- if .Values.s3.endpoint }}
+          volumeMounts:
+            - {name: upload-scratch, mountPath: /tmp}
+      # The upload library buffers each part on disk before it goes to S3; the root filesystem is read-only.
+      volumes:
+        - name: upload-scratch
+          emptyDir: {sizeLimit: {{ .Values.s3.uploadScratchSizeLimit }}}
+          {{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -86,6 +97,9 @@ spec:
           {{- include "relay-api.env" . | nindent 10 }}
             {{- if .Values.jobs.enabled }}
             - secretRef: {name: relay-api-callback}
+            {{- end }}
+            {{- if .Values.s3.endpoint }}
+            - secretRef: {name: relay-api-s3}
             {{- end }}
           env:
             {{- include "relay-api.gomemlimit" .Values.worker.resources | nindent 12 }}
@@ -152,6 +166,12 @@ spec:
   hostnames:
     - {{ .Values.hostname }}
   rules:
+    # Resumable uploads send large PATCH bodies: allow them more than the gateway's default request time.
+    - matches:
+        - path: {type: PathPrefix, value: /v0/uploads/}
+      timeouts: {request: 1h}
+      backendRefs:
+        - {name: relay-api, port: 8080}
     # Only the versioned API is routed. The ops port (health, readiness, metrics) never is.
     - matches:
         - path: {type: PathPrefix, value: /v0/}

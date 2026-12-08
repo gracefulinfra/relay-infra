@@ -32,6 +32,20 @@
     }
   },
   "properties": {
+    "s3": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["endpoint", "region", "bucket", "pathStyle", "secretStore", "secretKey", "uploadScratchSizeLimit"],
+      "properties": {
+        "endpoint": {"type": "string", "pattern": "^(https?://[^/]+)?$"},
+        "region": {"type": "string"},
+        "bucket": {"type": "string", "minLength": 1},
+        "pathStyle": {"type": "boolean"},
+        "secretStore": {"type": "object", "required": ["kind", "name"]},
+        "secretKey": {"type": "string", "minLength": 1},
+        "uploadScratchSizeLimit": {"type": "string", "minLength": 1}
+      }
+    },
     "image": {
       "type": "object",
       "additionalProperties": false,

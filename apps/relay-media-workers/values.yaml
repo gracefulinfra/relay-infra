@@ -1,0 +1,60 @@
+# Defaults are provider-neutral and sized for the laptop profile. Environments override them through the
+# Application's helm.valuesObject (envs/README.md, "relay-media-workers").
+
+image:
+  repository: ghcr.io/gracefulinfra/relay-media-audio
+  # Required. The sha256 digest of an image built and signed by relay-media-workers CI on main. Never a tag.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets:
+  - name: ghcr-pull
+
+# Where relay-api's internal listener is (the callback).
+callback:
+  namespace: relay
+  port: 8081
+
+s3:
+  # Empty means the SDK's default endpoint. In-cluster SeaweedFS needs it set.
+  endpoint: ""
+  region: us-east-1
+  bucket: relay-media
+  pathStyle: true
+  # Secret in this namespace with access_key_id and secret_access_key (platform/argo-workflows/s3-secret.yaml).
+  secretName: s3-artifacts
+
+# The largest master plus its renditions has to fit.
+scratchSizeLimit: 8Gi
+
+resources:
+  # probe, loudness, waveform
+  analyse:
+    requests: {cpu: 100m, memory: 64Mi}
+    limits: {cpu: "1", memory: 384Mi}
+  encode:
+    requests: {cpu: 250m, memory: 96Mi}
+    limits: {cpu: "2", memory: 512Mi}
+  # package, report
+  small:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 128Mi}
+
+# Seconds. A workflow's own deadline is the sum of what its steps may take.
+deadlines:
+  probe: 1800
+  process: 7200
+
+# Egress is denied except to cluster DNS, the callback, and these peers.
+networkPolicy:
+  s3:
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: seaweedfs}}}]
+      ports: [{port: 8333, protocol: TCP}]
+  # Argo's wait container records each step's result through the Kubernetes API. The ClusterIP is translated
+  # to a node address before policy applies, so this allows the private ranges on the API ports.
+  kubernetesApi:
+    - to:
+        - ipBlock: {cidr: 10.0.0.0/8}
+        - ipBlock: {cidr: 172.16.0.0/12}
+        - ipBlock: {cidr: 192.168.0.0/16}
+      ports: [{port: 443, protocol: TCP}, {port: 6443, protocol: TCP}]

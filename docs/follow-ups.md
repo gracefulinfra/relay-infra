@@ -40,6 +40,10 @@ Format: `- [ ] (<prompt that found it>) <what> — <why it matters>`.
 - [ ] (P1-01) `make up` now needs `GHCR_TOKEN`, because relay-api's image is private (ADR 0004). If a token-free clean-machine run matters for the portfolio, revisit ADR 0004 (public images) rather than adding a build-locally path. Owner: project owner.
 - [ ] (P1-01) Bumping relay-api is a manual digest edit in `apps/relay-api.application.yaml`. Automate it (a relay-api CI job opening the relay-infra PR, or Renovate's docker digest manager with GHCR access) once releases are frequent. Owner: P1-19 or later.
 - [x] (P1-01) Prometheus has almost no memory headroom (≈340 of 384 Mi). After ≈40 min on k3d it GC-thrashed and restart-looped. Owner decision (2026-10-01): stop scraping Envoy Gateway (controller and proxy) and Tempo, about half of all series. Done in `platform/observability/prometheus.yaml` with `drop` relabels; the limit is unchanged.
-- [ ] (P1-05) relay-worker has no S3 settings in the chart, so it cannot verify workflow outputs, and relay-api has none, so uploads are off in the cluster (P1-04). Add both before the first template that writes outputs. Owner: P1-06.
-- [ ] (P1-05) Workflow pods in `relay-media` have unrestricted egress. Limit them to S3, DNS and relay-api's callback port. Owner: P1-19.
+- [x] (P1-05) relay-worker and relay-api had no S3 settings in the chart. Done in P1-06 (`s3` values; `envs/local` sets the endpoint).
+- [x] (P1-05) Workflow pods in `relay-media` had unrestricted egress. Done in P1-06 (`NetworkPolicy/relay-workflow-pods`).
 - [ ] (P1-05) The Kubernetes API egress rule allows the private ranges on 443 and 6443. Narrow it where the API server address is stable. Owner: P1-19.
+- [ ] (P1-06) `local-b` and the provider stubs set no S3 endpoint for relay-api or relay-media-workers, so uploads are off there, and their S3 egress is the in-cluster default. An endpoint with a private CA (`local-b`) also needs the CA mounted in both. Owner: whoever next runs a restored or provider env.
+- [ ] (P1-06) No bucket lifecycle rule expires abandoned multipart uploads or superseded renditions. Owner: P1-19.
+- [ ] (P1-06) Workflow pods may reach the Kubernetes API on the private ranges, because Argo's `wait` container records step results. Narrow it with the API server's addresses. Owner: P1-19.
+- [ ] (P1-06) The `relay-media-audio` digest is a placeholder until relay-media-workers publishes from `main`; media jobs cannot run before it is bumped. Owner: P1-06.

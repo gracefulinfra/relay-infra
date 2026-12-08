@@ -1,5 +1,5 @@
 # The AppProject for Relay's own applications: charts from this repository only, namespaced resources
-# only, in the `relay` namespace only. (The platform project stays broad until P1-19.)
+# only, in the `relay` and `relay-media` namespaces only. (The platform project stays broad until P1-19.)
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
@@ -16,4 +16,6 @@ spec:
   destinations:
     - server: https://kubernetes.default.svc
       namespace: relay
+    - server: https://kubernetes.default.svc
+      namespace: relay-media
   clusterResourceWhitelist: []

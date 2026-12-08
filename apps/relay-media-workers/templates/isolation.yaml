@@ -1,0 +1,24 @@
+# The token Argo mounts into the wait container only (the pods themselves mount none).
+apiVersion: v1
+kind: Secret
+type: kubernetes.io/service-account-token
+metadata:
+  name: argo-workflow.service-account-token
+  annotations:
+    kubernetes.io/service-account.name: argo-workflow
+---
+# Workflow pods accept nothing and reach only DNS, S3, relay-api's callback port, and the Kubernetes API.
+{{- $np := .Values.networkPolicy }}
+{{- $dns := dict "to" (list (dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" "kube-system")) "podSelector" (dict "matchLabels" (dict "k8s-app" "kube-dns")))) "ports" (list (dict "port" 53 "protocol" "UDP") (dict "port" 53 "protocol" "TCP")) }}
+{{- $callback := dict "to" (list (dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" .Values.callback.namespace)) "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" "relay-api" "app.kubernetes.io/component" "api")))) "ports" (list (dict "port" .Values.callback.port "protocol" "TCP")) }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: relay-workflow-pods
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: workflows.argoproj.io/workflow, operator: Exists}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress: {{- toYaml (concat (list $dns $callback) $np.s3 $np.kubernetesApi) | nindent 4 }}

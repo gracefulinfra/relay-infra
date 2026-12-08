@@ -96,6 +96,7 @@
         "post.logout.redirect.uris": "https://admin.relay.localtest.me/*##http://localhost:5173/*"
       },
       "defaultClientScopes": [
+        "basic",
         "web-origins",
         "profile",
         "email",

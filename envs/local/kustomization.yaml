@@ -30,6 +30,11 @@ patches:
           issuer: https://auth.relay.localtest.me/realms/relay-staff
           jwksUrl: http://keycloak.keycloak.svc:8080/realms/relay-staff/protocol/openid-connect/certs
           audience: relay-api
+      # Uploads and output checks use the in-cluster SeaweedFS.
+      - {op: add, path: /spec/source/helm/valuesObject/s3, value: {endpoint: "http://seaweedfs-all-in-one.seaweedfs.svc:8333"}}
+  - target: {kind: Application, name: relay-media-workers}
+    patch: |-
+      - {op: add, path: /spec/source/helm/valuesObject/s3, value: {endpoint: "http://seaweedfs-all-in-one.seaweedfs.svc:8333"}}
   # Base domain: *.relay.localtest.me resolves to 127.0.0.1.
   - target: {kind: Gateway, name: relay}
     patch: |-

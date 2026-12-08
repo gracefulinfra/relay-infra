@@ -337,6 +337,7 @@ check "relay-staff login with password + TOTP issues a code" "$REPO_ROOT/scripts
 log "Workflows (Argo Workflows)"
 check "a workflow runs in relay-media and stores its artifact in S3" workflow_artifact
 check "the dispatcher may run the relay-probe template" dispatcher_dry_run '{workflowTemplateRef: {name: relay-probe}}'
+check "the dispatcher may run the audio-process template" dispatcher_dry_run '{workflowTemplateRef: {name: audio-process}}'
 check "the dispatcher may not submit an inline workflow" dispatcher_denied \
   '{entrypoint: x, templates: [{name: x, container: {image: busybox}}]}'
 check "the dispatcher may not run another template" dispatcher_denied '{workflowTemplateRef: {name: relay-smoke}}'
