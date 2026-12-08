@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "relay-media-workers chart values",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["image", "callback", "s3", "scratchSizeLimit", "resources", "deadlines", "networkPolicy"],
+  "$defs": {
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requests", "limits"],
+      "properties": {
+        "requests": {"type": "object", "required": ["cpu", "memory"]},
+        "limits": {"type": "object", "required": ["memory"]}
+      }
+    },
+    "egressRules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["to", "ports"],
+        "properties": {"to": {"type": "array", "minItems": 1}, "ports": {"type": "array", "minItems": 1}}
+      }
+    }
+  },
+  "properties": {
+    "global": {"type": "object"},
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "digest"],
+      "properties": {
+        "repository": {"type": "string", "minLength": 1},
+        "digest": {"type": "string", "pattern": "^(sha256:[a-f0-9]{64})?$"},
+        "pullPolicy": {"enum": ["IfNotPresent", "Always", "Never"]}
+      }
+    },
+    "imagePullSecrets": {"type": "array", "items": {"type": "object", "required": ["name"]}},
+    "callback": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["namespace", "port"],
+      "properties": {"namespace": {"type": "string"}, "port": {"type": "integer"}}
+    },
+    "s3": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["endpoint", "region", "bucket", "pathStyle", "secretName"],
+      "properties": {
+        "endpoint": {"type": "string", "pattern": "^(https?://[^/]+)?$"},
+        "region": {"type": "string"},
+        "bucket": {"type": "string", "minLength": 1},
+        "pathStyle": {"type": "boolean"},
+        "secretName": {"type": "string", "minLength": 1}
+      }
+    },
+    "scratchSizeLimit": {"type": "string", "pattern": "^[0-9]+(Mi|Gi)$"},
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["analyse", "encode", "small"],
+      "properties": {
+        "analyse": {"$ref": "#/$defs/resources"},
+        "encode": {"$ref": "#/$defs/resources"},
+        "small": {"$ref": "#/$defs/resources"}
+      }
+    },
+    "deadlines": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["probe", "process"],
+      "properties": {"probe": {"type": "integer", "minimum": 60}, "process": {"type": "integer", "minimum": 60}}
+    },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["s3", "kubernetesApi"],
+      "properties": {"s3": {"$ref": "#/$defs/egressRules"}, "kubernetesApi": {"$ref": "#/$defs/egressRules"}}
+    }
+  }
+}

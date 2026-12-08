@@ -58,6 +58,17 @@ Relay's own apps (`apps/`) take environment values through their Application's `
 | **Jobs** | `jobs.enabled: true`; the callback secret is key `relay-callback` (property `secret`) in `ClusterSecretStore/relay-secrets` | `scripts/secrets.sh` generates it | Load a secret of 32 or more characters into the backend under that key |
 | **Kubernetes API egress** | `networkPolicy.kubernetesApi`: private ranges, ports 443 and 6443 | Default | Narrow to the API server's addresses |
 | **River UI** | `riverUi.enabled: false` | Off | Off |
+| **relay-api S3** | `s3.endpoint: ""`: uploads off. Credentials are key `s3-workflows` in `ClusterSecretStore/relay-secrets` | In-cluster SeaweedFS | The managed S3 endpoint and bucket, with `s3.region` and `s3.pathStyle` |
+
+### relay-media-workers
+
+| Knob | Base (`apps/relay-media-workers.application.yaml`) | `local` | Provider overlay |
+| --- | --- | --- | --- |
+| **Worker image** | `image.digest`: the release pin, shared by every env | Same | Same |
+| **S3** | `s3.endpoint: ""` (the SDK default); Secret `s3-artifacts` | In-cluster SeaweedFS | The managed S3 endpoint and bucket |
+| **S3 egress** | chart default `networkPolicy.s3`: the `seaweedfs` namespace, port 8333 | Default | The managed S3 endpoint |
+| **Kubernetes API egress** | `networkPolicy.kubernetesApi`: private ranges, ports 443 and 6443 | Default | Narrow to the API server's addresses |
+| **Sizing** | `resources`, `scratchSizeLimit: 8Gi`, `deadlines` | Default (laptop profile) | Sized to the node pool and the longest episode |
 
 Rules:
 

@@ -66,6 +66,19 @@ worker:
     requests: {cpu: 10m, memory: 32Mi}
     limits: {memory: 192Mi}
 
+# Object storage for uploads and for checking workflow outputs (P1-04, P1-06). Disabled while endpoint is
+# empty: uploads then answer 501. Clients reach uploads through the API, never S3 directly.
+s3:
+  endpoint: ""
+  region: us-east-1
+  bucket: relay-media
+  pathStyle: true
+  # Platform secret store entry with access_key_id and secret_access_key.
+  secretStore: {kind: ClusterSecretStore, name: relay-secrets}
+  secretKey: s3-workflows
+  # Disk for parts in flight (emptyDir at /tmp in the api pod).
+  uploadScratchSizeLimit: 2Gi
+
 # The job system (P1-05): relay-worker submits Argo Workflows into jobs.namespace and workflows call back
 # relay-api's internal port. The dispatcher's Role and the WorkflowTemplates live in
 # platform/argo-workflows. The callback signing secret comes from the platform secret store.

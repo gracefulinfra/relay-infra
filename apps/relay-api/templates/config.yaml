@@ -14,6 +14,13 @@ data:
   RELAY_OIDC_ISSUER: {{ .Values.staffAuth.issuer | quote }}
   RELAY_OIDC_JWKS_URL: {{ .Values.staffAuth.jwksUrl | quote }}
   RELAY_OIDC_AUDIENCE: {{ .Values.staffAuth.audience | quote }}
+  {{- if .Values.s3.endpoint }}
+  RELAY_S3_ENDPOINT: {{ .Values.s3.endpoint | quote }}
+  RELAY_S3_REGION: {{ .Values.s3.region | quote }}
+  RELAY_S3_BUCKET: {{ .Values.s3.bucket | quote }}
+  RELAY_S3_PATH_STYLE: {{ .Values.s3.pathStyle | quote }}
+  RELAY_PUBLIC_URL: {{ printf "https://%s" .Values.hostname | quote }}
+  {{- end }}
   OTEL_TRACES_EXPORTER: otlp
   OTEL_EXPORTER_OTLP_ENDPOINT: {{ .Values.otel.endpoint | quote }}
   OTEL_EXPORTER_OTLP_INSECURE: "true"
@@ -89,4 +96,21 @@ spec:
   target: {name: relay-api-callback}
   data:
     - {secretKey: RELAY_CALLBACK_SECRET, remoteRef: {key: {{ .Values.jobs.secretKey }}, property: secret}}
+{{- end }}
+{{- if .Values.s3.endpoint }}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: relay-api-s3
+  labels: {{- include "relay-api.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: {{ .Values.s3.secretStore.kind }}, name: {{ .Values.s3.secretStore.name }}}
+  target: {name: relay-api-s3}
+  data:
+    - {secretKey: RELAY_S3_ACCESS_KEY_ID, remoteRef: {key: {{ .Values.s3.secretKey }}, property: access_key_id}}
+    - {secretKey: RELAY_S3_SECRET_ACCESS_KEY, remoteRef: {key: {{ .Values.s3.secretKey }}, property: secret_access_key}}
 {{- end }}

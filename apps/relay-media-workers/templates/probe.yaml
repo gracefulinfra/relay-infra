@@ -1,0 +1,33 @@
+# Probe and validate an uploaded master (job kind `probe`). Parameters: relay-api docs/jobs.md.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: relay-probe
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  entrypoint: probe
+  activeDeadlineSeconds: {{ .Values.deadlines.probe }}
+  {{- include "media.workflowSpec" . | nindent 2 }}
+  arguments:
+    parameters:
+      {{- range list "job_id" "attempt" "outputs" "callback_url" "callback_key" "callback_expires" "input_key" "input_sha256" "input_bytes" "role" }}
+      - {name: {{ . }}}
+      {{- end }}
+  templates:
+    - name: probe
+      steps:
+        - - {name: validate, template: validate}
+    - name: validate
+      {{- include "media.retry" . | nindent 6 }}
+      {{- include "media.container" (dict "root" . "size" "analyse" "s3" true "args" (list "probe"
+          "--input-key={{workflow.parameters.input_key}}" "--input-sha256={{workflow.parameters.input_sha256}}"
+          "--input-bytes={{workflow.parameters.input_bytes}}" "--work-dir=/work" "--result-file=/work/result.json")) | nindent 6 }}
+      outputs:
+        parameters:
+          # Global outputs are declared on the pod's template: Argo does not export them from a steps or DAG level.
+          - {name: result, globalName: result, valueFrom: {path: /work/result.json, default: "{}"}}
+    - name: report
+      {{- include "media.container" (dict "root" . "size" "small" "args" (list "report"
+          "--status={{workflow.status}}" "--message=Workflow {{workflow.name}} ended {{workflow.status}}."
+          "--result={{workflow.outputs.parameters.result}}")) | nindent 6 }}

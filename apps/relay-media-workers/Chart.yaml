@@ -1,0 +1,5 @@
+apiVersion: v2
+name: relay-media-workers
+description: The audio pipeline's WorkflowTemplates and the isolation of the pods that run them (P1-06).
+type: application
+version: 0.1.0

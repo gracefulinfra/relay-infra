@@ -5,3 +5,4 @@ kind: Kustomization
 resources:
   - project.yaml
   - relay-api.application.yaml
+  - relay-media-workers.application.yaml

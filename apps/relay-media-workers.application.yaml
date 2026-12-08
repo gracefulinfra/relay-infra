@@ -1,0 +1,35 @@
+# The audio pipeline (chart: apps/relay-media-workers): WorkflowTemplates and pod isolation in relay-media.
+# Sync wave 10, after the platform (Argo Workflows installs the CRD). The source follows relay-root.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: relay-media-workers
+  namespace: argocd
+  labels:
+    relay.dev/source: relay-infra
+  annotations:
+    argocd.argoproj.io/sync-wave: "10"
+spec:
+  project: apps
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: relay-media
+  source:
+    repoURL: https://github.com/gracefulinfra/relay-infra.git
+    targetRevision: main
+    path: apps/relay-media-workers
+    helm:
+      releaseName: relay-media-workers
+      valuesObject:
+        image:
+          # The release pin, like relay-api's. Placeholder until relay-media-workers publishes from main.
+          digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+    retry:
+      limit: 2
+      backoff: {duration: 10s, factor: 2, maxDuration: 1m}

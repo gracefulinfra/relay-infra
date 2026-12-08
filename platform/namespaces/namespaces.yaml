@@ -84,6 +84,9 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: relay-media
+  labels:
+    # The audio worker image is private (ADR 0004).
+    relay.dev/ghcr-pull: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "-100"
 ---

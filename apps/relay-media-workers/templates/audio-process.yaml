@@ -1,0 +1,77 @@
+# Make a ready master's delivery files (job kind `encode_audio`): loudness, then the renditions and the
+# waveform, then a check of what is in storage. A rendition the job did not ask for is a no-op step.
+{{- $in := list "--input-key={{workflow.parameters.input_key}}" "--input-sha256={{workflow.parameters.input_sha256}}" "--input-bytes={{workflow.parameters.input_bytes}}" "--work-dir=/work" "--result-file=/work/result.json" }}
+{{- $result := dict "parameters" (list (dict "name" "result" "valueFrom" (dict "path" "/work/result.json" "default" "{}"))) }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: audio-process
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  entrypoint: process
+  activeDeadlineSeconds: {{ .Values.deadlines.process }}
+  # One media pod at a time: the laptop profile has little room.
+  parallelism: 1
+  {{- include "media.workflowSpec" . | nindent 2 }}
+  arguments:
+    parameters:
+      {{- range list "job_id" "attempt" "outputs" "callback_url" "callback_key" "callback_expires" "input_key" "input_sha256" "input_bytes" "normalize" }}
+      - {name: {{ . }}}
+      {{- end }}
+  templates:
+    - name: process
+      dag:
+        tasks:
+          - {name: loudness, template: loudness}
+          {{- range list "mp3" "m4a" }}
+          - name: encode-{{ . }}
+            template: encode
+            dependencies: [loudness]
+            arguments:
+              parameters:
+                - {name: name, value: {{ . }}}
+                - {name: loudness, value: "{{ "{{tasks.loudness.outputs.parameters.result}}" }}"}
+          {{- end }}
+          - {name: waveform, template: waveform, dependencies: [loudness]}
+          - name: package
+            template: package
+            dependencies: [encode-mp3, encode-m4a, waveform]
+            arguments:
+              parameters:
+                - {name: mp3, value: "{{ "{{tasks.encode-mp3.outputs.parameters.result}}" }}"}
+                - {name: m4a, value: "{{ "{{tasks.encode-m4a.outputs.parameters.result}}" }}"}
+                - {name: waveform, value: "{{ "{{tasks.waveform.outputs.parameters.result}}" }}"}
+    - name: loudness
+      {{- include "media.retry" . | nindent 6 }}
+      {{- include "media.container" (dict "root" . "size" "analyse" "s3" true "args" (concat (list "loudness") $in)) | nindent 6 }}
+      outputs: {{- toYaml $result | nindent 8 }}
+    - name: encode
+      inputs:
+        parameters: [{name: name}, {name: loudness}]
+      {{- include "media.retry" . | nindent 6 }}
+      {{- include "media.container" (dict "root" . "size" "encode" "s3" true "args" (concat (list "encode"
+          "--name={{inputs.parameters.name}}" "--loudness={{inputs.parameters.loudness}}"
+          "--normalize={{workflow.parameters.normalize}}" "--outputs={{workflow.parameters.outputs}}") $in)) | nindent 6 }}
+      outputs: {{- toYaml $result | nindent 8 }}
+    - name: waveform
+      {{- include "media.retry" . | nindent 6 }}
+      {{- include "media.container" (dict "root" . "size" "analyse" "s3" true "args" (concat (list "waveform" "--outputs={{workflow.parameters.outputs}}") $in)) | nindent 6 }}
+      outputs: {{- toYaml $result | nindent 8 }}
+    - name: package
+      inputs:
+        parameters: [{name: mp3}, {name: m4a}, {name: waveform}]
+      {{- include "media.retry" . | nindent 6 }}
+      {{- include "media.container" (dict "root" . "size" "small" "s3" true "args" (list "package"
+          "--outputs={{workflow.parameters.outputs}}" "--file={{inputs.parameters.mp3}}" "--file={{inputs.parameters.m4a}}"
+          "--file={{inputs.parameters.waveform}}" "--inventory-file=/work/inventory.json" "--result-file=/work/result.json")) | nindent 6 }}
+      outputs:
+        parameters:
+          # Global outputs are declared on the pod's template: Argo does not export them from a DAG level.
+          - {name: inventory, globalName: inventory, valueFrom: {path: /work/inventory.json, default: "[]"}}
+          - {name: result, globalName: result, valueFrom: {path: /work/result.json, default: "{}"}}
+    - name: report
+      {{- include "media.container" (dict "root" . "size" "small" "args" (list "report"
+          "--status={{workflow.status}}" "--message=Workflow {{workflow.name}} ended {{workflow.status}}."
+          "--inventory={{workflow.outputs.parameters.inventory}}" "--result={{workflow.outputs.parameters.result}}")) | nindent 6 }}
