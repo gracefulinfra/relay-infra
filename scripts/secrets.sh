@@ -108,6 +108,9 @@ put_literal keycloak-test-users \
   "staff_username=staff.test" "staff_password=$(rand 24)" "staff_totp_secret=$(rand 20)" \
   "listener_username=listener.test" "listener_password=$(rand 24)"
 
+# --- relay-api job callbacks (P1-05) ------------------------------------------------------------------
+put_literal relay-callback "secret=$(rand 48)"
+
 # --- Grafana -----------------------------------------------------------------------------------------
 put_literal grafana-admin "admin-user=relay-admin" "admin-password=$(rand 32)"
 

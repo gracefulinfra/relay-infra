@@ -132,18 +132,7 @@ apiVersion: argoproj.io/v1alpha1
 kind: Workflow
 metadata: {generateName: smoke-, labels: {relay.dev/smoke: "true"}}
 spec:
-  entrypoint: main
-  serviceAccountName: argo-workflow
-  ttlStrategy: {secondsAfterCompletion: 600}
-  securityContext: {runAsNonRoot: true, runAsUser: 65534, seccompProfile: {type: RuntimeDefault}}
-  templates:
-    - name: main
-      container:
-        image: docker.io/library/busybox:1.38.0@sha256:fd7dc98638c8e305f4dc34e979f1c0fdfdcaeb0fbf8fcff77ae834b6da3d7e6e
-        command: [sh, -c, "echo relay smoke > /tmp/out.txt"]
-        resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 128Mi}}
-      outputs:
-        artifacts: [{name: out, path: /tmp/out.txt}]
+  workflowTemplateRef: {name: relay-smoke}
 YAML
   )
   kc -n relay-media wait --for=jsonpath='{.status.phase}'=Succeeded "workflow/$name" --timeout=300s >/dev/null || {
@@ -154,6 +143,22 @@ YAML
     echo "no artifact for $name under s3://relay-media/argo-artifacts/"
     return 1
   }
+}
+
+# dispatcher_dry_run <spec yaml>: would the API server let relay-worker create this workflow?
+dispatcher_dry_run() {
+  kc --as=system:serviceaccount:relay:relay-api-worker -n relay-media create --dry-run=server -f - <<YAML
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata: {generateName: smoke-}
+spec: $1
+YAML
+}
+# dispatcher_denied <spec yaml>: refused by the admission policy, not for some other reason.
+dispatcher_denied() {
+  local out
+  if out=$(dispatcher_dry_run "$1" 2>&1); then echo "was allowed"; return 1; fi
+  grep -q 'relay-dispatcher-workflows' <<<"$out" || { echo "$out"; return 1; }
 }
 
 # --- relay-api helpers -----------------------------------------------------------------------------------
@@ -331,6 +336,12 @@ check "relay-staff login with password + TOTP issues a code" "$REPO_ROOT/scripts
 
 log "Workflows (Argo Workflows)"
 check "a workflow runs in relay-media and stores its artifact in S3" workflow_artifact
+check "the dispatcher may run the relay-probe template" dispatcher_dry_run '{workflowTemplateRef: {name: relay-probe}}'
+check "the dispatcher may not submit an inline workflow" dispatcher_denied \
+  '{entrypoint: x, templates: [{name: x, container: {image: busybox}}]}'
+check "the dispatcher may not run another template" dispatcher_denied '{workflowTemplateRef: {name: relay-smoke}}'
+check "the dispatcher may not override the ServiceAccount" dispatcher_denied \
+  '{workflowTemplateRef: {name: relay-probe}, serviceAccountName: argo-workflow}'
 
 log "Observability (Prometheus, Grafana, Tempo, OTel Collector)"
 check "Grafana answers via https://grafana.$DOMAIN" https_status grafana /api/health 200

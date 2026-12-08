@@ -1,6 +1,5 @@
-# One ServiceAccount per workload: the HTTP API, the River worker (the dispatcher; P1-05 gives it the
-# Kubernetes RBAC and API-server egress for Argo Workflows, which the API never gets), and the migrator.
-# None of them mounts a token today.
+# One ServiceAccount per workload: the HTTP API, the River worker, and the migrator. Only the worker mounts a
+# token, when the job system is on: it dispatches Argo Workflows (platform/argo-workflows/dispatcher-access.yaml).
 {{- range $c := list "api" "worker" "migrate" }}
 ---
 apiVersion: v1
@@ -43,10 +42,16 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: [/relay-api]
           {{- include "relay-api.env" . | nindent 10 }}
+            {{- if .Values.jobs.enabled }}
+            - secretRef: {name: relay-api-callback}
+            {{- end }}
           env:
             {{- include "relay-api.gomemlimit" .Values.api.resources | nindent 12 }}
           ports:
             - {name: http, containerPort: 8080}
+            {{- if .Values.jobs.enabled }}
+            - {name: internal, containerPort: 8081}
+            {{- end }}
             - {name: ops, containerPort: 9090}
           {{- include "relay-api.opsProbes" . | nindent 10 }}
           resources: {{- toYaml .Values.api.resources | nindent 12 }}
@@ -69,7 +74,7 @@ spec:
         {{- include "relay-api.scrape" . | nindent 8 }}
         checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
     spec:
-      {{- include "relay-api.podSpec" . | nindent 6 }}
+      {{- include "relay-api.podSpec" (dict "Values" .Values "mountToken" .Values.jobs.enabled) | nindent 6 }}
       serviceAccountName: relay-api-worker
       # River finishes running jobs on SIGTERM (RELAY_SHUTDOWN_TIMEOUT, 20s by default).
       terminationGracePeriodSeconds: 30
@@ -79,8 +84,16 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: [/relay-worker]
           {{- include "relay-api.env" . | nindent 10 }}
+            {{- if .Values.jobs.enabled }}
+            - secretRef: {name: relay-api-callback}
+            {{- end }}
           env:
             {{- include "relay-api.gomemlimit" .Values.worker.resources | nindent 12 }}
+            {{- if .Values.jobs.enabled }}
+            - {name: RELAY_ARGO_NAMESPACE, value: {{ .Values.jobs.namespace | quote }}}
+            - {name: RELAY_CALLBACK_URL, value: "http://relay-api.{{ .Release.Namespace }}.svc:8081"}
+            - {name: RELAY_CALLBACK_TTL, value: {{ .Values.jobs.callbackTtl | quote }}}
+            {{- end }}
           ports:
             - {name: ops, containerPort: 9090}
           {{- include "relay-api.opsProbes" . | nindent 10 }}
@@ -96,6 +109,10 @@ spec:
   selector: {{- include "relay-api.selector" "api" | nindent 4 }}
   ports:
     - {name: http, port: 8080, targetPort: http}
+    {{- if .Values.jobs.enabled }}
+    # Workflow callbacks only; no HTTPRoute points here.
+    - {name: internal, port: 8081, targetPort: internal}
+    {{- end }}
 {{- if .Values.api.autoscaling.enabled }}
 ---
 apiVersion: autoscaling/v2

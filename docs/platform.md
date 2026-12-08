@@ -47,7 +47,20 @@ before their Service has endpoints.
 | PostgreSQL `relay` | `relay-db` | CNPG 1.30, PostgreSQL 17.11, 1 instance. WAL and base backups go to `s3://relay-backups/cnpg/relay/` through the barman-cloud plugin, with a nightly `ScheduledBackup` and 7-day retention. The app credentials are in `relay-app` |
 | PostgreSQL `keycloak-db` | `keycloak` | Keycloak's own cluster, archived to `s3://relay-backups/cnpg/keycloak-db/` |
 | Keycloak | `keycloak` | 26.7.4 at `https://auth.<domain>`. Realms are imported from `platform/keycloak/realms/*.json` on first start (existing realms are skipped). `relay-staff` makes TOTP a default required action; `relay-listeners` allows self-registration. The `relay-staff` realm has the `relay-api` resource client (audience only) and the public PKCE client `relay-admin`, whose tokens carry `aud: relay-api`. Test users: `make keycloak-test-users` |
-| Argo Workflows | `relay-media` | Namespace-scoped (`singleNamespace`). Workflows run as `argo-workflow`, and artifacts and logs go to `s3://relay-media/argo-artifacts/`. The server uses `client` auth and is not routed. Parallelism is 1 locally |
+| Argo Workflows | `relay-media` | Namespace-scoped (`singleNamespace`). Workflows run as `argo-workflow`, and artifacts and logs go to `s3://relay-media/argo-artifacts/`. The server uses `client` auth and is not routed. Parallelism is 1 locally. Only workflows that reference a `WorkflowTemplate` run (`templateReferencing: Strict`; templates in `platform/argo-workflows/templates.yaml`) |
+
+### Jobs (P1-05)
+
+relay-worker submits workflows into `relay-media`; each workflow's exit handler calls relay-api back on
+port 8081 with a per-attempt HMAC (relay-api `docs/jobs.md`). Three things limit the dispatcher:
+
+- the `relay-dispatcher` Role: `create` and `get` on workflows in `relay-media`, nothing else;
+- the `relay-dispatcher-workflows` ValidatingAdmissionPolicy: an allowed template name plus parameters, no
+  other spec field. **Add each new template's name there**;
+- Strict template referencing in the Argo controller, which applies to everyone.
+
+River UI is off by default. To use it, set `riverUi.enabled: true` for relay-api in the env overlay, then
+`kubectl -n relay port-forward deploy/river-ui 8080`. It has no login, so it has no Service or route.
 
 On-demand backup of `relay`:
 

@@ -117,6 +117,16 @@ render_env() {
       "$built" >"$values"
     helm template "$release" "$tgz" --namespace "$namespace" --values "$values" --include-crds \
       --kube-version "$KUBERNETES_VERSION" >"$out/$env/helm/$name.yaml"
+    # argo-workflows applies its full CRDs from a hook Job, so the rendered chart has none; its minimal
+    # copies give kubeconform a schema for the objects this repository declares (WorkflowTemplate).
+    if tar -tzf "$tgz" | grep -q "^$chart/files/crds/minimal/"; then
+      tar -xzf "$tgz" -C "$out/$env" "$chart/files/crds/minimal"
+      for f in "$out/$env/$chart/files/crds/minimal"/*.yaml; do
+        echo '---'
+        cat "$f"
+      done >"$out/$env/helm/$name.crds.yaml"
+      rm -rf "${out:?}/$env/$chart"
+    fi
   done <<<"$apps"
 
   # Every Application over a chart in this repository (apps/): render it from the working tree.
