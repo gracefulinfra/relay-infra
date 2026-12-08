@@ -55,6 +55,9 @@ Relay's own apps (`apps/`) take environment values through their Application's `
 | **relay-api hostname** | `api.relay.example.invalid` | `api.relay.localtest.me` | `api.<env domain>` |
 | **CORS origins** | none | `https://admin.relay.localtest.me` | The env's admin origin |
 | **relay-api S3 egress** | chart default: the `seaweedfs` namespace, port 8333 | Default | The managed S3 endpoint (`local-b`: `ipBlock` of `EXTERNAL_S3_IP`, port 8443, checked against `env.sh` by `make test`) |
+| **Jobs** | `jobs.enabled: true`; the callback secret is key `relay-callback` (property `secret`) in `ClusterSecretStore/relay-secrets` | `scripts/secrets.sh` generates it | Load a secret of 32 or more characters into the backend under that key |
+| **Kubernetes API egress** | `networkPolicy.kubernetesApi`: private ranges, ports 443 and 6443 | Default | Narrow to the API server's addresses |
+| **River UI** | `riverUi.enabled: false` | Off | Off |
 
 Rules:
 

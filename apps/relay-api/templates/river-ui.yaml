@@ -1,0 +1,55 @@
+{{- if .Values.riverUi.enabled }}
+# River's web UI over the same database (schema `river`). Off by default. No Service and no ingress: use
+# `kubectl port-forward`, which needs cluster access, because the UI itself has no login.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: river-ui
+  labels: {{- include "relay-api.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 1
+  selector:
+    matchLabels: {{- include "relay-api.selector" "river-ui" | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "relay-api.selector" "river-ui" | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: river-ui
+          image: {{ .Values.riverUi.image }}
+          command: [/bin/riverui]
+          env:
+            - name: DATABASE_URL
+              valueFrom: {secretKeyRef: {name: relay-api-db, key: RELAY_DATABASE_URL}}
+            - {name: RIVER_SCHEMA, value: river}
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /api/health-checks/minimal, port: http}
+          resources: {{- toYaml .Values.riverUi.resources | nindent 12 }}
+          {{- include "relay-api.containerSecurity" . | nindent 10 }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: river-ui
+  labels: {{- include "relay-api.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "relay-api.selector" "river-ui" | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    {{- toYaml .Values.networkPolicy.postgres | nindent 4 }}
+{{- end }}

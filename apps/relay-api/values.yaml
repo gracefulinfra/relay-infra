@@ -66,6 +66,25 @@ worker:
     requests: {cpu: 10m, memory: 32Mi}
     limits: {memory: 192Mi}
 
+# The job system (P1-05): relay-worker submits Argo Workflows into jobs.namespace and workflows call back
+# relay-api's internal port. The dispatcher's Role and the WorkflowTemplates live in
+# platform/argo-workflows. The callback signing secret comes from the platform secret store.
+jobs:
+  enabled: true
+  namespace: relay-media
+  callbackTtl: 24h
+  secretStore: {kind: ClusterSecretStore, name: relay-secrets}
+  secretKey: relay-callback
+
+# River's web UI, off by default (it is one more pod). It has no login of its own and no Service:
+# reach it with `kubectl -n relay port-forward deploy/river-ui 8080`.
+riverUi:
+  enabled: false
+  image: ghcr.io/riverqueue/riverui:0.23.0@sha256:43ea16bceb117c5b5a5285cb59aba798d74e3049dc58d3021617c69cd711d157
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 128Mi}
+
 migrate:
   backoffLimit: 2
   activeDeadlineSeconds: 300
@@ -94,5 +113,13 @@ networkPolicy:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}
           podSelector: {matchLabels: {app.kubernetes.io/name: opentelemetry-collector}}
       ports: [{port: 4317, protocol: TCP}, {port: 4318, protocol: TCP}]
+  # The Kubernetes API server, for the worker only. The ClusterIP is translated to a node address before
+  # policy applies, so this allows the private ranges on the API ports; narrow it per environment.
+  kubernetesApi:
+    - to:
+        - ipBlock: {cidr: 10.0.0.0/8}
+        - ipBlock: {cidr: 172.16.0.0/12}
+        - ipBlock: {cidr: 192.168.0.0/16}
+      ports: [{port: 443, protocol: TCP}, {port: 6443, protocol: TCP}]
   # Who may reach the API port: the Gateway's Envoy only.
   gatewayNamespace: envoy-gateway-system

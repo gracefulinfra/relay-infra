@@ -18,7 +18,7 @@ app.kubernetes.io/component: {{ . }}
 
 {{/* Pod settings shared by the API, the worker, and the migration Job. */}}
 {{- define "relay-api.podSpec" -}}
-automountServiceAccountToken: false
+automountServiceAccountToken: {{ .mountToken | default false }}
 {{- with .Values.imagePullSecrets }}
 imagePullSecrets: {{- toYaml . | nindent 2 }}
 {{- end }}

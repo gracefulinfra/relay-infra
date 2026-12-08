@@ -73,3 +73,20 @@ spec:
     - {secretKey: username, remoteRef: {key: {{ .Values.database.secretName }}, property: username}}
     - {secretKey: password, remoteRef: {key: {{ .Values.database.secretName }}, property: password}}
     - {secretKey: dbname, remoteRef: {key: {{ .Values.database.secretName }}, property: dbname}}
+{{- if .Values.jobs.enabled }}
+---
+# The secret behind the per-attempt callback keys, shared by relay-api (verifies) and relay-worker (derives).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: relay-api-callback
+  labels: {{- include "relay-api.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: {{ .Values.jobs.secretStore.kind }}, name: {{ .Values.jobs.secretStore.name }}}
+  target: {name: relay-api-callback}
+  data:
+    - {secretKey: RELAY_CALLBACK_SECRET, remoteRef: {key: {{ .Values.jobs.secretKey }}, property: secret}}
+{{- end }}

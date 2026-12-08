@@ -1,0 +1,68 @@
+# What relay-worker (the dispatcher, namespace relay) may do here: create and read workflows, nothing
+# else. RBAC cannot say which workflows, so the admission policy below does.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: relay-dispatcher
+  namespace: relay-media
+  annotations:
+    argocd.argoproj.io/sync-wave: "-60"
+rules:
+  - apiGroups: [argoproj.io]
+    resources: [workflows]
+    verbs: [create, get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: relay-dispatcher
+  namespace: relay-media
+  annotations:
+    argocd.argoproj.io/sync-wave: "-60"
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: relay-dispatcher}
+subjects:
+  - {kind: ServiceAccount, name: relay-api-worker, namespace: relay}
+---
+# The dispatcher may only run an allowed WorkflowTemplate with parameters: no inline templates, no pod
+# patches, no other ServiceAccount, no other spec field at all. Add a template's name here when it is
+# added to templates.yaml.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: relay-dispatcher-workflows
+  annotations:
+    argocd.argoproj.io/sync-wave: "-60"
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [argoproj.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [workflows]
+  matchConditions:
+    - name: from-the-dispatcher
+      expression: request.userInfo.username == "system:serviceaccount:relay:relay-api-worker"
+  validations:
+    - expression: object.spec.all(field, field in ['workflowTemplateRef', 'arguments'])
+      message: the dispatcher may set only spec.workflowTemplateRef and spec.arguments
+    - expression: >-
+        has(object.spec.workflowTemplateRef) &&
+        object.spec.workflowTemplateRef.all(field, field == 'name') &&
+        object.spec.workflowTemplateRef.name in ['relay-probe']
+      message: the dispatcher may only run an allowed WorkflowTemplate
+    - expression: "!has(object.spec.arguments) || object.spec.arguments.all(field, field == 'parameters')"
+      message: the dispatcher may pass parameters only
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: relay-dispatcher-workflows
+  annotations:
+    argocd.argoproj.io/sync-wave: "-60"
+spec:
+  policyName: relay-dispatcher-workflows
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: relay-media}

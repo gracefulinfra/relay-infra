@@ -1,7 +1,8 @@
 # Default deny for every relay-api workload, then one allow-list per workload.
-#   api:     ingress 8080 from the Gateway only; egress to Postgres, S3, Keycloak, the OTel collector.
-#   worker:  no API ingress; egress to Postgres, S3, the OTel collector. (P1-05 adds the Kubernetes API
-#            for the Argo Workflows bridge here, never on the API.)
+#   api:     ingress 8080 from the Gateway only, 8081 (callbacks) from the workflow namespace only;
+#            egress to Postgres, S3, Keycloak, the OTel collector.
+#   worker:  no API ingress; egress to Postgres, S3, the OTel collector, and (jobs) the Kubernetes API,
+#            which the API never gets.
 #   migrate: egress to Postgres and the OTel collector only.
 # Every workload: the ops port 9090 is reachable in-cluster (kubelet probes, Prometheus) and never routed;
 # DNS to the cluster resolver.
@@ -9,7 +10,7 @@
 {{- $dns := dict "to" (list (dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" "kube-system")) "podSelector" (dict "matchLabels" (dict "k8s-app" "kube-dns")))) "ports" (list (dict "port" 53 "protocol" "UDP") (dict "port" 53 "protocol" "TCP")) }}
 {{- $egress := dict
   "api" (concat (list $dns) $np.postgres $np.s3 $np.keycloak $np.otel)
-  "worker" (concat (list $dns) $np.postgres $np.s3 $np.otel)
+  "worker" (concat (list $dns) $np.postgres $np.s3 $np.otel (ternary $np.kubernetesApi (list) .Values.jobs.enabled))
   "migrate" (concat (list $dns) $np.postgres $np.otel) }}
 {{- range $c := list "api" "worker" "migrate" }}
 ---
@@ -33,6 +34,12 @@ spec:
         - namespaceSelector:
             matchLabels: {kubernetes.io/metadata.name: {{ $np.gatewayNamespace }}}
       ports: [{port: 8080, protocol: TCP}]
+    {{- if $.Values.jobs.enabled }}
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ $.Values.jobs.namespace }}}
+      ports: [{port: 8081, protocol: TCP}]
+    {{- end }}
     {{- end }}
     - ports: [{port: 9090, protocol: TCP}]
   {{- end }}

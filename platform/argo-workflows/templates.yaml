@@ -1,0 +1,106 @@
+# The only workflows the cluster runs (templateReferencing: Strict, application.yaml). Relay submits them
+# by name with arguments; the parameter and callback contract is relay-api docs/jobs.md.
+# Waves after the argo-workflows Application, which installs the CRD.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: relay-probe
+  namespace: relay-media
+  annotations:
+    argocd.argoproj.io/sync-wave: "-30"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  entrypoint: probe
+  onExit: report
+  serviceAccountName: argo-workflow
+  # relay-api's reconciler reads a finished workflow whose callback was lost, so keep it for a day.
+  ttlStrategy: {secondsAfterCompletion: 86400}
+  podGC: {strategy: OnPodSuccess}
+  activeDeadlineSeconds: 900
+  securityContext: {runAsNonRoot: true, runAsUser: 65534, seccompProfile: {type: RuntimeDefault}}
+  arguments:
+    parameters:
+      - {name: job_id}
+      - {name: attempt}
+      - {name: outputs}
+      - {name: callback_url}
+      - {name: callback_key}
+      - {name: callback_expires}
+      - {name: input_key}
+      - {name: input_sha256}
+      - {name: input_bytes}
+      - {name: role}
+  templates:
+    # A stand-in until P1-06 runs ffprobe here: it only checks that the inputs are well formed.
+    # Parameters reach the shell through the environment, never by substitution into the script.
+    - name: probe
+      retryStrategy: {limit: "2", retryPolicy: Always, backoff: {duration: 5s, factor: 2}}
+      container:
+        image: docker.io/alpine/openssl:3.5.10@sha256:397a274428e17bcddd5c4b3a9d8d7ae8c37fe478ccba90456c4e2354153f86b0
+        command: [sh, -ceu]
+        args:
+          - |
+            case "$INPUT_KEY" in masters/*|artwork/*) ;; *) echo "not a media key: $INPUT_KEY" >&2; exit 1 ;; esac
+            echo "$INPUT_SHA256" | grep -qxE '[0-9a-f]{64}' || { echo "bad sha256" >&2; exit 1; }
+            echo "$INPUT_BYTES" | grep -qxE '[0-9]+' || { echo "bad size" >&2; exit 1; }
+            echo "probe: $INPUT_KEY ($INPUT_BYTES bytes)"
+        env:
+          - {name: INPUT_KEY, value: "{{workflow.parameters.input_key}}"}
+          - {name: INPUT_SHA256, value: "{{workflow.parameters.input_sha256}}"}
+          - {name: INPUT_BYTES, value: "{{workflow.parameters.input_bytes}}"}
+        resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 64Mi}}
+        securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+    # The exit handler: tell relay-api how the attempt ended. It never fails the workflow, because a
+    # lost report is recovered by the reconciler and a failed handler would turn success into failure.
+    - name: report
+      container:
+        image: docker.io/alpine/openssl:3.5.10@sha256:397a274428e17bcddd5c4b3a9d8d7ae8c37fe478ccba90456c4e2354153f86b0
+        command: [sh, -ceu]
+        args:
+          - |
+            if [ "$STATUS" = Succeeded ]; then
+              body="{\"attempt\":$ATTEMPT,\"status\":\"succeeded\",\"outputs\":[]}"
+            else
+              body="{\"attempt\":$ATTEMPT,\"status\":\"failed\",\"message\":\"Workflow $WORKFLOW ended $STATUS.\"}"
+            fi
+            sig=$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$CALLBACK_KEY" -r | cut -d' ' -f1)
+            for try in 1 2 3 4 5; do
+              if wget -q -O - -T 20 --header "Content-Type: application/json" \
+                --header "Relay-Expires: $CALLBACK_EXPIRES" --header "Relay-Signature: $sig" \
+                --post-data "$body" "$CALLBACK_URL"; then exit 0; fi
+              echo "callback attempt $try failed" >&2
+              sleep $((try * 2))
+            done
+            echo "callback not delivered; the reconciler will read this workflow" >&2
+        env:
+          - {name: STATUS, value: "{{workflow.status}}"}
+          - {name: WORKFLOW, value: "{{workflow.name}}"}
+          - {name: ATTEMPT, value: "{{workflow.parameters.attempt}}"}
+          - {name: CALLBACK_URL, value: "{{workflow.parameters.callback_url}}"}
+          - {name: CALLBACK_KEY, value: "{{workflow.parameters.callback_key}}"}
+          - {name: CALLBACK_EXPIRES, value: "{{workflow.parameters.callback_expires}}"}
+        resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 64Mi}}
+        securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+---
+# scripts/smoke.sh runs this to check that a workflow runs and stores its artifact in S3.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: relay-smoke
+  namespace: relay-media
+  annotations:
+    argocd.argoproj.io/sync-wave: "-30"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  entrypoint: main
+  serviceAccountName: argo-workflow
+  ttlStrategy: {secondsAfterCompletion: 600}
+  securityContext: {runAsNonRoot: true, runAsUser: 65534, seccompProfile: {type: RuntimeDefault}}
+  templates:
+    - name: main
+      container:
+        image: docker.io/library/busybox:1.38.0@sha256:fd7dc98638c8e305f4dc34e979f1c0fdfdcaeb0fbf8fcff77ae834b6da3d7e6e
+        command: [sh, -c, "echo relay smoke > /tmp/out.txt"]
+        resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 128Mi}}
+      outputs:
+        artifacts: [{name: out, path: /tmp/out.txt}]

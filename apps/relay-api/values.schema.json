@@ -3,7 +3,7 @@
   "title": "relay-api chart values",
   "type": "object",
   "additionalProperties": false,
-  "required": ["image", "hostname", "gateway", "staffAuth", "database", "otel", "api", "worker", "migrate", "networkPolicy"],
+  "required": ["image", "hostname", "gateway", "staffAuth", "database", "otel", "api", "worker", "jobs", "riverUi", "migrate", "networkPolicy"],
   "$defs": {
     "resources": {
       "type": "object",
@@ -116,6 +116,33 @@
       "required": ["replicas", "resources"],
       "properties": {"replicas": {"type": "integer", "minimum": 0}, "resources": {"$ref": "#/$defs/resources"}}
     },
+    "jobs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "namespace", "callbackTtl", "secretStore", "secretKey"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "namespace": {"type": "string", "minLength": 1},
+        "callbackTtl": {"type": "string", "pattern": "^[0-9]+(m|h)$"},
+        "secretStore": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "name"],
+          "properties": {"kind": {"enum": ["ClusterSecretStore", "SecretStore"]}, "name": {"type": "string"}}
+        },
+        "secretKey": {"type": "string", "minLength": 1}
+      }
+    },
+    "riverUi": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "image", "resources"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "image": {"type": "string", "pattern": "@sha256:[a-f0-9]{64}$"},
+        "resources": {"$ref": "#/$defs/resources"}
+      }
+    },
     "migrate": {
       "type": "object",
       "additionalProperties": false,
@@ -129,12 +156,13 @@
     "networkPolicy": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["postgres", "s3", "keycloak", "otel", "gatewayNamespace"],
+      "required": ["postgres", "s3", "keycloak", "otel", "kubernetesApi", "gatewayNamespace"],
       "properties": {
         "postgres": {"$ref": "#/$defs/egressRules"},
         "s3": {"$ref": "#/$defs/egressRules"},
         "keycloak": {"$ref": "#/$defs/egressRules"},
         "otel": {"$ref": "#/$defs/egressRules"},
+        "kubernetesApi": {"$ref": "#/$defs/egressRules"},
         "gatewayNamespace": {"type": "string"}
       }
     }
